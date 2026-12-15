@@ -1,0 +1,32 @@
+name: build-wex
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: patchrepo
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/0.8.7
+          path: src
+      - name: Apply patch and build
+        working-directory: src
+        run: |
+          set -e
+          test -f WhateverXe/kern_tgl_edp_handoff.hpp
+          test -f WhateverXe/kern_display13_handoff.hpp
+          cp ../patchrepo/kern_tgl_edp_handoff.hpp ../patchrepo/kern_display13_handoff.hpp WhateverXe/
+          git --no-pager diff --stat
+          git --no-pager diff
+          git clone https://github.com/acidanthera/MacKernelSDK
+          git -C MacKernelSDK checkout 05094e5
+          curl -L -o lilu.zip https://github.com/acidanthera/Lilu/releases/download/1.7.2/Lilu-1.7.2-DEBUG.zip
+          unzip lilu.zip -d lilu
+          mv lilu/Lilu.kext .
+          python3 tools/build.py --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WhateverXe-patched
+          path: src/build
