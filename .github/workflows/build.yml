@@ -2,31 +2,62 @@ name: build-wex
 on: workflow_dispatch
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           path: patchrepo
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/0.8.7
           path: src
-      - name: Apply patch and build
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: acidanthera/MacKernelSDK
+          ref: 05094e5e88cec7caedbfb35e8449ed0db94bf95b
+          path: src/MacKernelSDK
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: acidanthera/Lilu
+          ref: 1.7.2
+          path: src/build/dependencies/Lilu
+          persist-credentials: false
+      - name: Apply patch
         working-directory: src
+        shell: bash
         run: |
           set -e
           test -f WhateverXe/kern_tgl_edp_handoff.hpp
           test -f WhateverXe/kern_display13_handoff.hpp
           cp ../patchrepo/kern_tgl_edp_handoff.hpp ../patchrepo/kern_display13_handoff.hpp WhateverXe/
-          git --no-pager diff --stat
-          git --no-pager diff
-          git clone https://github.com/acidanthera/MacKernelSDK
-          git -C MacKernelSDK checkout 05094e5
-          curl -L -o lilu.zip https://github.com/acidanthera/Lilu/releases/download/1.7.2/Lilu-1.7.2-DEBUG.zip
-          unzip lilu.zip -d lilu
-          mv lilu/Lilu.kext .
-          python3 tools/build.py --release
-      - uses: actions/upload-artifact@v4
+          git --no-pager diff --stat -- WhateverXe
+          git --no-pager diff -- WhateverXe | tee ../patch.diff
+      - name: Upload diff
+        uses: actions/upload-artifact@v4
+        with:
+          name: patch-diff
+          path: patch.diff
+      - name: Prepare Lilu development files
+        working-directory: src
+        shell: bash
+        run: |
+          mkdir -p Lilu.kext/Contents/Resources
+          ln -s "$GITHUB_WORKSPACE/src/build/dependencies/Lilu/Lilu/Headers" Lilu.kext/Contents/Resources/Headers
+          ln -s "$GITHUB_WORKSPACE/src/build/dependencies/Lilu/Lilu/Library" Lilu.kext/Contents/Resources/Library
+      - name: CPU tests
+        working-directory: src
+        continue-on-error: true
+        run: python3 tools/test.py
+      - name: Build RELEASE
+        working-directory: src
+        run: python3 tools/build.py --release --output build/RELEASE
+      - name: Upload kext
+        uses: actions/upload-artifact@v4
         with:
           name: WhateverXe-patched
-          path: src/build
+          path: src/build/RELEASE
+          if-no-files-found: error
